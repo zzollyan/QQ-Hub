@@ -4,6 +4,7 @@
   một lần, hub lưu lại và tự lặp. Không cần biết Remote của game.
   Muốn thêm tính năng: thêm 1 dòng vào bảng TASKS.
 ]]
+local VERSION = "v1.1"
 if shared.QQAPL then return end
 shared.QQAPL = true
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -26,7 +27,7 @@ local FILE = "qqapl_" .. game.GameId .. ".json"
 local cfg = {
 	lang = "en", enabled = {}, steps = {}, priority = {}, every = {}, labels = {},
 	antiAfk = true, reconnect = true, autoRun = true,
-	retry = false, revive = false, nextStage = false, claimPopup = false,
+	retry = false, revive = false, nextStage = false, claimPopup = false, voteSkip = false, hideRewards = false,
 	gemReserve = 0, tokenReserve = 0, resetWave = 0, codes = {}, usedCodes = {},
 }
 local function loadConfig()
@@ -104,14 +105,13 @@ local function notify(content, title)
 end
 
 -- ===================== ĐỊNH VỊ NÚT TRONG GAME =====================
-local function captionOf(o)
-	local value = ""
-	if o:IsA("TextButton") or o:IsA("TextLabel") or o:IsA("TextBox") then value = o.Text end
-	if value == "" then
-		local child = o:FindFirstChildWhichIsA("TextLabel", true)
-		value = child and child.Text or ""
-	end
-	return (value:lower():gsub("<[^>]->", ""):gsub("^%s+", ""):gsub("[%s!]+$", ""))
+-- Chuẩn hóa chữ: "<b>Retry (10)</b>" -> "retry"
+local function clean(value)
+	value = value:lower():gsub("<[^>]->", " "):gsub("%b()", " "):gsub("%b[]", " "):gsub("[%d%p]", " ")
+	return (value:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""))
+end
+local function isText(o)
+	return o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox")
 end
 -- Lưu đường dẫn kèm thứ tự để phân biệt các ô trùng tên
 local function pathOf(o)
@@ -153,24 +153,57 @@ local function onScreen(o)
 	end
 	return o == playerGui
 end
-local function press(b)
-	if getconnections then
-		for _, name in ipairs({ "Activated", "MouseButton1Click", "MouseButton1Down" }) do
-			local ok, list = pcall(getconnections, b[name])
-			if ok and #list > 0 then
+local hubVisible -- khai báo ở phần giao diện
+-- Cách 1: gọi thẳng sự kiện của nút
+local function tapSignals(b)
+	if not b:IsA("GuiButton") or not getconnections then return false end
+	for _, name in ipairs({ "Activated", "MouseButton1Click", "MouseButton1Down", "MouseButton1Up" }) do
+		local ok, list = pcall(getconnections, b[name])
+		if ok and #list > 0 then
+			if firesignal then
+				pcall(firesignal, b[name])
+			else
 				for _, c in ipairs(list) do pcall(function() c:Fire() end) end
-				return
 			end
+			return true
 		end
 	end
+	return false
+end
+-- Cách 2: chạm vào màn hình (bỏ qua khi bảng hub đang mở để không bấm nhầm vào hub)
+local function tapScreen(b)
+	if hubVisible() then return end
 	pcall(function()
 		local input = game:GetService("VirtualInputManager")
 		local at = b.AbsolutePosition + b.AbsoluteSize / 2
 		local screen = b:FindFirstAncestorWhichIsA("ScreenGui")
 		local inset = (screen and screen.IgnoreGuiInset) and 0 or GuiService:GetGuiInset().Y
 		input:SendMouseButtonEvent(at.X, at.Y + inset, 0, true, game, 0)
+		task.wait(0.05)
 		input:SendMouseButtonEvent(at.X, at.Y + inset, 0, false, game, 0)
 	end)
+end
+-- Cách 3: chọn nút rồi nhấn Enter
+local function tapKey(b)
+	if not b:IsA("GuiButton") then return end
+	pcall(function()
+		local input = game:GetService("VirtualInputManager")
+		GuiService.SelectedObject = b
+		input:SendKeyEvent(true, Enum.KeyCode.Return, false, game)
+		input:SendKeyEvent(false, Enum.KeyCode.Return, false, game)
+		task.wait(0.1)
+		GuiService.SelectedObject = nil
+	end)
+end
+local function press(b, attempt)
+	local method = (attempt or 0) % 3
+	if method == 0 then
+		if not tapSignals(b) then tapScreen(b) end
+	elseif method == 1 then
+		tapScreen(b)
+	else
+		tapKey(b)
+	end
 end
 
 -- ===================== ĐỌC CHỈ SỐ =====================
@@ -202,10 +235,16 @@ end
 
 local function runSteps(id, code)
 	local t = TASKS[id]
+	local previous
 	for index, step in ipairs(cfg.steps[id] or {}) do
 		if not running or paused or not cfg.enabled[id] then return false end
 		-- bước đầu chờ ngắn: nếu không ở đúng màn hình thì nhường tác vụ khác
-		local b = waitButton(step, index == 1 and 0.5 or 8)
+		local b = waitButton(step, index == 1 and 0.5 or 3)
+		for attempt = 1, 2 do
+			if b or not previous or not running or not onScreen(previous) then break end
+			press(previous, attempt)
+			b = waitButton(step, 3)
+		end
 		if not b then
 			if index > 1 and not failed[id] then
 				failed[id] = true
@@ -217,6 +256,7 @@ local function runSteps(id, code)
 			if code then b.Text = code end
 		else
 			press(b)
+			previous = b
 		end
 		task.wait(math.clamp(step.wait or 0.6, 0.2, 5))
 	end
@@ -268,32 +308,137 @@ local function sortedIds()
 end
 
 -- Nút tự bấm theo chữ (màn kết quả trận)
+local function words(list)
+	local out = {}
+	for _, w in ipairs(list) do out[w] = true end
+	return out
+end
 local WORDS = {
-	retry = { ["retry"] = true, ["replay"] = true, ["play again"] = true, ["try again"] = true },
-	revive = { ["revive"] = true, ["use revive"] = true },
-	nextStage = { ["next"] = true, ["next stage"] = true, ["continue"] = true },
-	claimPopup = { ["claim"] = true, ["claim all"] = true, ["collect"] = true },
+	retry = words({ "retry", "replay", "play again", "try again", "replay stage", "retry stage", "restart" }),
+	revive = words({ "revive", "use revive" }),
+	nextStage = words({ "next", "next stage", "next map", "next level", "next act", "next wave", "next floor", "continue" }),
+	claimPopup = words({ "claim", "claim all", "collect", "collect all" }),
+	voteSkip = words({ "skip", "skip wave", "vote skip", "vote to skip", "skip vote" }),
 }
-local wordShown = setmetatable({}, { __mode = "k" })
-local function watchWords()
-	if not (cfg.retry or cfg.revive or cfg.nextStage or cfg.claimPopup) then return end
+local CLOSE = words({ "close", "ok", "okay", "x", "claim", "continue", "collect" })
+local REWARD_NAMES = { "endgift", "gift", "reward", "obtain", "showitem", "loot" }
+
+-- Chữ có thể nằm trong nút, hoặc nằm cạnh một nút trong suốt
+local function clickable(o)
+	local current = o
+	for _ = 1, 3 do
+		if not current or current == playerGui then break end
+		if current:IsA("GuiButton") then return current end
+		current = current.Parent
+	end
+	for _, sibling in ipairs(o.Parent:GetChildren()) do
+		if sibling:IsA("GuiButton") then return sibling end
+	end
+	return o
+end
+local function context(o, word)
+	local current = o.Parent
+	for _ = 1, 3 do
+		if not current or current:IsA("LayerCollector") then break end
+		for _, d in ipairs(current:GetDescendants()) do
+			if isText(d) and clean(d.Text):find(word, 1, true) then return true end
+		end
+		current = current.Parent
+	end
+	return false
+end
+
+local function hideRewards()
+	local width = workspace.CurrentCamera.ViewportSize.X
 	for _, o in ipairs(playerGui:GetDescendants()) do
-		if o:IsA("GuiButton") then
-			local caption = captionOf(o)
-			for key, words in pairs(WORDS) do
-				if cfg[key] and words[caption] then
-					local visible = onScreen(o)
-					local skip = false
-					if key == "revive" and cfg.tokenReserve > 0 then
-						local tokens = readLabel("tokens")
-						skip = not tokens or tokens <= cfg.tokenReserve
+		if o:IsA("GuiObject") and not o:IsA("GuiButton") and o.Visible and o.AbsoluteSize.X > width * 0.25 and onScreen(o) then
+			local name = o.Name:lower():gsub("[^%a]", "")
+			local match = false
+			for _, pattern in ipairs(REWARD_NAMES) do
+				if name:find(pattern, 1, true) then match = true break end
+			end
+			if match then
+				local closer, keep = nil, false
+				for _, d in ipairs(o:GetDescendants()) do
+					if isText(d) then
+						local caption = clean(d.Text)
+						if WORDS.retry[caption] or (WORDS.nextStage[caption] and caption ~= "continue") then keep = true end
+						if CLOSE[caption] and onScreen(d) then closer = clickable(d) end
 					end
-					if visible and not wordShown[o] and not skip then press(o) end
-					wordShown[o] = visible
+				end
+				-- bảng kết quả có nút Retry/Next thì không được ẩn
+				if not keep then
+					if closer then tapSignals(closer) end
+					o.Visible = false
 				end
 			end
 		end
 	end
+end
+
+local presses = setmetatable({}, { __mode = "k" })
+local function watchWords()
+	if cfg.hideRewards then hideRewards() end
+	if not (cfg.retry or cfg.revive or cfg.nextStage or cfg.claimPopup or cfg.voteSkip) then return end
+	local targets = {}
+	for _, o in ipairs(playerGui:GetDescendants()) do
+		if isText(o) then
+			local caption = clean(o.Text)
+			if caption ~= "" and #caption <= 20 then
+				local kind
+				for key, list in pairs(WORDS) do
+					if cfg[key] and list[caption] then kind = key break end
+				end
+				if not kind and caption == "yes" and cfg.voteSkip and context(o, "skip") then kind = "voteSkip" end
+				if kind and onScreen(o) then targets[clickable(o)] = kind end
+			end
+		end
+	end
+	for _, kind in pairs(targets) do
+		if kind == "nextStage" then
+			for b, other in pairs(targets) do
+				if other == "retry" then targets[b] = nil end
+			end
+			break
+		end
+	end
+	for b in pairs(presses) do
+		if not targets[b] then presses[b] = nil end
+	end
+	for b, kind in pairs(targets) do
+		local blocked = false
+		if kind == "revive" and cfg.tokenReserve > 0 then
+			local tokens = readLabel("tokens")
+			blocked = not tokens or tokens <= cfg.tokenReserve
+		end
+		local state = presses[b] or { n = 0, at = 0 }
+		presses[b] = state
+		-- bấm lại mỗi 1.5s, đổi cách bấm, tối đa 9 lần
+		if not blocked and state.n < 9 and os.clock() - state.at >= 1.5 then
+			press(b, state.n)
+			state.n += 1
+			state.at = os.clock()
+		end
+	end
+end
+
+-- Ghi mọi chữ và nút đang hiện ra file, dùng khi có nút không tự bấm được
+local function scanButtons()
+	local lines = {}
+	for _, o in ipairs(playerGui:GetDescendants()) do
+		if (isText(o) or o:IsA("ImageButton")) and onScreen(o) then
+			local names, current = {}, o
+			while current and current ~= playerGui do
+				table.insert(names, 1, current.Name)
+				current = current.Parent
+			end
+			table.insert(lines, o.ClassName .. " | " .. (isText(o) and o.Text or "") .. " | " .. table.concat(names, "."))
+		end
+	end
+	local report = table.concat(lines, "\n")
+	local ok = pcall(function() writefile("qqapl_scan.txt", report) end)
+	pcall(function() setclipboard(report) end)
+	return ok, #lines
 end
 
 task.spawn(function()
@@ -460,7 +605,7 @@ playerGui.DescendantAdded:Connect(checkRare)
 
 -- ===================== GIAO DIỆN =====================
 local Window = Rayfield:CreateWindow({
-	Name = "QQ Hub | Anime Pixel Legends",
+	Name = "QQ Hub | Anime Pixel Legends " .. VERSION,
 	LoadingTitle = "QQ Hub",
 	LoadingSubtitle = "Anime Pixel Legends",
 	ConfigurationSaving = { Enabled = false },
@@ -477,6 +622,11 @@ local tabs = {
 	stats = Window:CreateTab(L("Stats", "Thống kê")),
 	settings = Window:CreateTab(L("Settings", "Cài đặt")),
 }
+
+hubVisible = function()
+	local ok, visible = pcall(function() return Rayfield:IsVisible() end)
+	return ok and visible
+end
 
 local toggles = {}
 local function toggle(tab, name, value, callback)
@@ -520,6 +670,8 @@ end
 option(tabs.farm, "retry", "Auto Retry on defeat", "Tự đánh lại khi thua")
 option(tabs.farm, "revive", "Auto Revive", "Tự hồi sinh")
 option(tabs.farm, "nextStage", "Auto Next stage", "Tự qua màn")
+option(tabs.farm, "voteSkip", "Auto Vote Skip", "Tự vote skip")
+option(tabs.farm, "hideRewards", "Hide end reward popup", "Ẩn bảng quà cuối trận")
 numberInput(tabs.farm, "tokenReserve", "Revive token reserve", "Số token hồi sinh giữ lại")
 pickLabel(tabs.farm, "tokens", "Select revive token counter", "Chọn ô số token hồi sinh")
 numberInput(tabs.farm, "resetWave", "Reset at wave (0 = off)", "Reset ở wave (0 = tắt)")
@@ -598,18 +750,19 @@ tabs.settings:CreateButton({ Name = L("⚡ 1-Click AFK Mode", "⚡ Treo máy 1 c
 			count += 1
 		end
 	end
-	for _, key in ipairs({ "retry", "nextStage", "claimPopup", "antiAfk", "reconnect" }) do
+	for _, key in ipairs({ "retry", "nextStage", "claimPopup", "voteSkip", "antiAfk", "reconnect" }) do
 		cfg[key] = true
 		pcall(function() toggles[key]:Set(true) end)
 	end
 	paused = false
 	save()
 	notify(L("AFK on. Recorded tasks enabled: ", "Đã bật treo. Số tác vụ đã ghi: ") .. count)
+	task.delay(2, function() setMenu(false) end)
 end })
 toggle(tabs.settings, L("Pause All", "Tạm dừng tất cả"), false, function(v) paused = v end)
 tabs.settings:CreateButton({ Name = L("Stop All", "Tắt tất cả"), Callback = function()
 	for _, id in ipairs(ORDER) do setTask(id, false) end
-	for _, key in ipairs({ "retry", "revive", "nextStage", "claimPopup" }) do
+	for _, key in ipairs({ "retry", "revive", "nextStage", "claimPopup", "voteSkip", "hideRewards" }) do
 		cfg[key] = false
 		pcall(function() toggles[key]:Set(false) end)
 	end
@@ -628,6 +781,14 @@ tabs.settings:CreateDropdown({
 		notify(L("Rejoin and run again to apply", "Vào lại game và chạy lại để áp dụng"))
 	end,
 })
+tabs.utility:CreateButton({ Name = L("Scan on-screen buttons", "Quét nút trên màn hình"), Callback = function()
+	setMenu(false)
+	task.delay(1, function()
+		local ok, count = scanButtons()
+		setMenu(true)
+		notify(ok and (L("Saved qqapl_scan.txt: ", "Đã lưu qqapl_scan.txt: ") .. count) or L("Cannot write file", "Không ghi được file"))
+	end)
+end })
 tabs.settings:CreateButton({ Name = L("Save settings", "Lưu cài đặt"), Callback = function()
 	notify(save() and L("Saved", "Đã lưu") or L("Cannot write file", "Không ghi được file"))
 end })
