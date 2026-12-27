@@ -19,7 +19,7 @@ local terrain = workspace.Terrain
 
 local FILE = "qqhub_config.json"
 local MACRO = "qqhub_macro_" .. game.PlaceId .. ".json"
-local cfg = { boost = false, black = false, cap = true, afk = true, rejoin = true, auto = true, play = false, loop = false, retry = true, esp = false, delay = 10, gap = 20, lang = "en", slot = 1, replay = false, nextStage = false, start = false, skip = false, claim = false, clicker = false, repeatClick = false, farm = false, range = 100, every = 2 }
+local cfg = { boost = false, black = false, cap = true, afk = true, rejoin = true, auto = true, play = false, loop = false, retry = true, esp = false, delay = 10, gap = 20, lang = "en", slot = 1, replay = false, nextStage = false, start = false, skip = false, claim = false, clicker = false, repeatClick = false, farm = false, range = 100, every = 2, hideRewards = false, notify = true, perf = 1 }
 
 local function load(file)
 	local ok, data = pcall(function()
@@ -458,7 +458,7 @@ local function play()
 	end)
 end
 
-local VERSION = "v0.5.2"
+local VERSION = "v0.6"
 local WHITE = Color3.new(1, 1, 1)
 local DARK = Color3.fromRGB(14, 4, 38)
 local SIDE = Color3.fromRGB(20, 4, 56)
@@ -631,6 +631,7 @@ toast.Visible = false
 local toastText = text(toast, "", 16, 0, 568, 64, 24, WHITE, CENTER)
 local toastId = 0
 local function notify(message)
+	if not cfg.notify then return end
 	toastId += 1
 	local mine = toastId
 	toastText.Text = message
@@ -690,6 +691,7 @@ local function buildHeader()
 	text(badge, "👑 QQ Hub " .. VERSION, 0, 0, 214, 54, 21, LIGHT, CENTER)
 end
 
+local askExit = function() end
 local highlight
 local function buildSidebar(onSelect)
 	local side = box(main, 2, 2, 268, 937, SIDE, 26, 3)
@@ -710,7 +712,7 @@ local function buildSidebar(onSelect)
 		b.BackgroundTransparency = 1
 		b:FindFirstChildOfClass("UIStroke").Transparency = 1
 		b.Activated:Connect(function()
-			if item[3] then onSelect(item[3]) else setShown(false) end
+			if item[3] then onSelect(item[3]) else askExit() end
 		end)
 	end
 
@@ -903,7 +905,7 @@ pcall(function() normalCap = getfpscap() end)
 local function apply()
 	blackFrame.Visible = cfg.black
 	pcall(function() RunService:Set3dRenderingEnabled(not cfg.black) end)
-	pcall(function() setfpscap((cfg.black and cfg.cap) and 15 or normalCap) end)
+	pcall(function() setfpscap((cfg.black and cfg.cap) and 15 or cfg.perf == 3 and 30 or normalCap) end)
 end
 local function toggle(parent, key, caption, x, y)
 	local b = button(parent, "", x, y, 640, 84, CARD)
@@ -935,13 +937,59 @@ end
 local switchLanguage
 local function buildSettings()
 	local p = panel("settings", "⚙️ Cài Đặt")
-	toggle(p, "black", "Màn hình đen", 30, 90)
-	toggle(p, "cap", "Giới hạn 15 FPS khi treo", 690, 90)
-	toggle(p, "afk", "Chống AFK", 30, 190)
-	toggle(p, "rejoin", "Tự vào lại khi bị kick", 690, 190)
-	toggle(p, "auto", "Tự chạy khi chuyển server", 30, 290)
-	local language = button(p, "Ngôn ngữ: Tiếng Việt", 690, 290, 640, 84, CARD)
-	language.Activated:Connect(function() switchLanguage() end)
+	text(p, "Tùy chỉnh trải nghiệm theo ý của bạn!", 330, 24, 700, 34, 20, LIGHT)
+	local repaint = {}
+	local function segment(caption, y, options, current, pick)
+		local row = box(p, 30, y, 1300, 84, DARK, 16, 2)
+		stroke(row, 0.4)
+		text(row, caption, 28, 0, 500, 84, 26)
+		local buttons = {}
+		local function paint()
+			for i, b in ipairs(buttons) do
+				tween(b, 0.2, { BackgroundColor3 = i == current() and PURPLE or CARD })
+			end
+		end
+		for i, value in ipairs(options) do
+			buttons[i] = button(row, value, 1288 - (#options - i + 1) * 222, 14, 210, 56, CARD, 28, 3)
+			buttons[i].Activated:Connect(function()
+				pick(i)
+				paint()
+			end)
+		end
+		table.insert(repaint, paint)
+		paint()
+	end
+	segment("🌐 Ngôn ngữ giao diện", 74, { "English", "Tiếng Việt" }, function() return cfg.lang == "vi" and 2 or 1 end, function(i)
+		if (i == 2) ~= (cfg.lang == "vi") then switchLanguage() end
+	end)
+	segment("⚡ Ưu tiên hiệu suất", 170, { "Thấp", "Trung Bình", "Cao" }, function() return cfg.perf end, function(i)
+		cfg.perf = i
+		if i > 1 then
+			enableBoost()
+		elseif cfg.boost then
+			toggleBoost()
+		end
+		apply()
+		store(FILE, cfg)
+	end)
+	toggle(p, "black", "Màn hình đen", 30, 270)
+	toggle(p, "cap", "Giới hạn 15 FPS khi treo", 690, 270)
+	toggle(p, "afk", "Chống AFK", 30, 366)
+	toggle(p, "rejoin", "Tự vào lại khi bị kick", 690, 366)
+	toggle(p, "auto", "Tự chạy khi chuyển server", 30, 462)
+	toggle(p, "notify", "Hiển thị thông báo", 690, 462)
+	button(p, "🔄 Khôi Phục Mặc Định", 30, 566, 640, 84, CARD).Activated:Connect(function()
+		cfg.black, cfg.cap, cfg.afk, cfg.rejoin, cfg.auto, cfg.notify, cfg.perf = false, true, true, true, true, true, 1
+		if cfg.lang == "vi" then switchLanguage() end
+		if cfg.boost then toggleBoost() end
+		for _, paint in ipairs(painters) do paint() end
+		for _, paint in ipairs(repaint) do paint() end
+		apply()
+		store(FILE, cfg)
+	end)
+	button(p, "💾 Lưu Cài Đặt", 690, 566, 640, 84).Activated:Connect(function()
+		notify(store(FILE, cfg) and "Đã lưu cài đặt" or "Không ghi được file")
+	end)
 end
 
 local macroStatus, historyText
@@ -1056,49 +1104,111 @@ task.spawn(function()
 	if ok and info then gameName = info.Name end
 end)
 
-local KEYWORDS = {
-	replay = { ["replay"] = true, ["retry"] = true, ["play again"] = true },
-	nextStage = { ["next"] = true, ["next stage"] = true, ["continue"] = true },
-	start = { ["start"] = true, ["vote start"] = true },
-	skip = { ["skip"] = true, ["skip wave"] = true },
-	claim = { ["claim"] = true, ["claim all"] = true, ["collect"] = true },
-}
-
-local function onScreen(o)
-	while o and o:IsA("GuiObject") do
-		if not o.Visible then return false end
-		o = o.Parent
-		while o and o:IsA("Folder") do o = o.Parent end
-	end
-	return o ~= nil and o:IsA("LayerCollector") and o.Enabled
+local function words(list)
+	local out = {}
+	for _, w in ipairs(list) do out[w] = true end
+	return out
 end
-local function press(b)
-	if getconnections then
-		for _, name in ipairs({ "Activated", "MouseButton1Click" }) do
-			local ok, list = pcall(getconnections, b[name])
-			if ok and #list > 0 then
+local KEYWORDS = {
+	replay = words({ "replay", "retry", "play again", "try again", "replay stage", "retry stage", "replay act", "retry act", "restart" }),
+	nextStage = words({ "next", "next stage", "next map", "next level", "next act", "next wave", "continue" }),
+	start = words({ "start", "vote start", "start game", "ready" }),
+	skip = words({ "skip", "skip wave", "vote skip", "vote to skip", "skip vote" }),
+	claim = words({ "claim", "claim all", "collect", "collect all" }),
+}
+local CLOSE = words({ "close", "ok", "okay", "x", "claim", "continue", "collect" })
+local REWARD_NAMES = { "endgift", "gift", "reward", "obtain", "showitem", "loot" }
+
+local function clean(value)
+	value = value:lower():gsub("<[^>]->", " "):gsub("%b()", " "):gsub("%b[]", " "):gsub("[%d%p]", " ")
+	return (value:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""))
+end
+local function isText(o)
+	return o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox")
+end
+local function onScreen(o)
+	if o:IsA("GuiObject") and o.AbsoluteSize.X <= 0 then return false end
+	while o and not o:IsA("LayerCollector") do
+		if o:IsA("GuiObject") and not o.Visible then return false end
+		o = o.Parent
+	end
+	return o ~= nil and o.Enabled
+end
+-- chữ có thể nằm trong nút, hoặc nằm cạnh một nút trong suốt
+local function clickable(o)
+	local current = o
+	for _ = 1, 3 do
+		if not current or current:IsA("LayerCollector") then break end
+		if current:IsA("GuiButton") then return current end
+		current = current.Parent
+	end
+	for _, sibling in ipairs(o.Parent:GetChildren()) do
+		if sibling:IsA("GuiButton") then return sibling end
+	end
+	return o
+end
+local function context(o, word)
+	local current = o.Parent
+	for _ = 1, 3 do
+		if not current or current:IsA("LayerCollector") then break end
+		for _, d in ipairs(current:GetDescendants()) do
+			if isText(d) and clean(d.Text):find(word, 1, true) then return true end
+		end
+		current = current.Parent
+	end
+	return false
+end
+
+-- 3 cách bấm, đổi lần lượt cho tới khi nút biến mất
+local function tapSignals(b)
+	if not b:IsA("GuiButton") or not getconnections then return false end
+	for _, name in ipairs({ "Activated", "MouseButton1Click", "MouseButton1Down", "MouseButton1Up" }) do
+		local ok, list = pcall(getconnections, b[name])
+		if ok and #list > 0 then
+			if firesignal then
+				pcall(firesignal, b[name])
+			else
 				for _, c in ipairs(list) do pcall(function() c:Fire() end) end
-				return
 			end
+			return true
 		end
 	end
+	return false
+end
+local function tapScreen(b)
+	if shown then return end
 	pcall(function()
 		local input = game:GetService("VirtualInputManager")
 		local at = b.AbsolutePosition + b.AbsoluteSize / 2
 		local screen = b:FindFirstAncestorWhichIsA("ScreenGui")
 		local inset = (screen and screen.IgnoreGuiInset) and 0 or GuiService:GetGuiInset().Y
 		input:SendMouseButtonEvent(at.X, at.Y + inset, 0, true, game, 0)
+		task.wait(0.05)
 		input:SendMouseButtonEvent(at.X, at.Y + inset, 0, false, game, 0)
 	end)
 end
-local function captionOf(b)
-	local value = b:IsA("TextButton") and b.Text or ""
-	if value == "" then
-		local child = b:FindFirstChildWhichIsA("TextLabel", true)
-		value = child and child.Text or ""
-	end
-	return (value:lower():gsub("<[^>]->", ""):gsub("^%s+", ""):gsub("[%s!]+$", ""))
+local function tapKey(b)
+	if not b:IsA("GuiButton") then return end
+	pcall(function()
+		local input = game:GetService("VirtualInputManager")
+		GuiService.SelectedObject = b
+		input:SendKeyEvent(true, Enum.KeyCode.Return, false, game)
+		input:SendKeyEvent(false, Enum.KeyCode.Return, false, game)
+		task.wait(0.1)
+		GuiService.SelectedObject = nil
+	end)
 end
+local function press(b, attempt)
+	local method = attempt % 3
+	if method == 0 then
+		if not tapSignals(b) then tapScreen(b) end
+	elseif method == 1 then
+		tapScreen(b)
+	else
+		tapKey(b)
+	end
+end
+
 local function pathOf(o, root)
 	local path = {}
 	while o and o ~= root do
@@ -1124,40 +1234,99 @@ local function restartMacro()
 	end)
 end
 
-local lastPress = setmetatable({}, { __mode = "k" })
-local wasShown = setmetatable({}, { __mode = "k" })
+local presses = setmetatable({}, { __mode = "k" })
+local function hideRewards(root)
+	local width = workspace.CurrentCamera.ViewportSize.X
+	for _, o in ipairs(root:GetDescendants()) do
+		if o:IsA("GuiObject") and not o:IsA("GuiButton") and o.Visible and o.AbsoluteSize.X > width * 0.25 and onScreen(o) then
+			local name = o.Name:lower():gsub("[^%a]", "")
+			local match = false
+			for _, pattern in ipairs(REWARD_NAMES) do
+				if name:find(pattern, 1, true) then match = true break end
+			end
+			if match then
+				local closer, keep = nil, false
+				for _, d in ipairs(o:GetDescendants()) do
+					if isText(d) then
+						local caption = clean(d.Text)
+						if KEYWORDS.replay[caption] or KEYWORDS.nextStage[caption] and caption ~= "continue" then keep = true end
+						if CLOSE[caption] and onScreen(d) then closer = clickable(d) end
+					end
+				end
+				-- bảng kết quả có nút Retry/Next thì không được ẩn
+				if not keep then
+					if closer then tapSignals(closer) end
+					o.Visible = false
+				end
+			end
+		end
+	end
+end
+
 local function autoClick()
 	local root = player:FindFirstChildOfClass("PlayerGui")
 	if not root then return end
+	if cfg.hideRewards then hideRewards(root) end
 	local targets = {}
 	for _, o in ipairs(root:GetDescendants()) do
-		if o:IsA("GuiButton") then
-			local caption
-			for key, words in pairs(KEYWORDS) do
-				if cfg[key] then
-					caption = caption or captionOf(o)
-					if words[caption] then targets[o] = true end
+		if isText(o) and not o:IsDescendantOf(gui) then
+			local caption = clean(o.Text)
+			if caption ~= "" and #caption <= 20 then
+				local kind
+				for key, list in pairs(KEYWORDS) do
+					if cfg[key] and list[caption] then kind = key break end
 				end
+				if not kind and caption == "yes" then
+					if cfg.skip and context(o, "skip") then kind = "skip" elseif cfg.start and context(o, "start") then kind = "start" end
+				end
+				if kind and onScreen(o) then targets[clickable(o)] = kind end
 			end
+		end
+	end
+	-- có nút Next thì ưu tiên Next hơn Retry
+	for _, kind in pairs(targets) do
+		if kind == "nextStage" then
+			for b, other in pairs(targets) do
+				if other == "replay" then targets[b] = nil end
+			end
+			break
 		end
 	end
 	if cfg.clicker then
 		for _, path in ipairs(savedButtons) do
 			local b = follow(path, root)
-			if b and b:IsA("GuiButton") then targets[b] = true end
+			if b and b:IsA("GuiButton") and onScreen(b) then targets[b] = targets[b] or "custom" end
 		end
 	end
-	for b in pairs(targets) do
-		local visible = onScreen(b)
-		local due = not wasShown[b] or (cfg.repeatClick and os.clock() - (lastPress[b] or 0) >= cfg.every)
-		if visible and due then
-			lastPress[b] = os.clock()
-			local caption = captionOf(b)
-			press(b)
-			if KEYWORDS.replay[caption] or KEYWORDS.nextStage[caption] then restartMacro() end
-		end
-		wasShown[b] = visible
+	for b in pairs(presses) do
+		if not targets[b] then presses[b] = nil end
 	end
+	for b, kind in pairs(targets) do
+		local state = presses[b] or { n = 0, at = 0 }
+		presses[b] = state
+		local wait = kind == "custom" and cfg.every or 1.5
+		local allowed = state.n == 0 or (kind == "custom" and cfg.repeatClick) or (kind ~= "custom" and state.n < 9)
+		if allowed and os.clock() - state.at >= wait then
+			press(b, state.n)
+			if state.n == 0 and (kind == "replay" or kind == "nextStage") then restartMacro() end
+			state.n += 1
+			state.at = os.clock()
+		end
+	end
+end
+
+local function scanButtons()
+	local root = player:FindFirstChildOfClass("PlayerGui")
+	local lines = {}
+	for _, o in ipairs(root:GetDescendants()) do
+		if not o:IsDescendantOf(gui) and (isText(o) or o:IsA("ImageButton")) and onScreen(o) then
+			table.insert(lines, o.ClassName .. " | " .. (isText(o) and o.Text or "") .. " | " .. table.concat(pathOf(o, root), "."))
+		end
+	end
+	local file = "qqhub_scan_" .. game.GameId .. ".txt"
+	local ok = pcall(function() writefile(file, table.concat(lines, "\n")) end)
+	pcall(function() setclipboard(table.concat(lines, "\n")) end)
+	return ok, #lines
 end
 
 local mobs = setmetatable({}, { __mode = "k" })
@@ -1199,7 +1368,7 @@ end
 
 task.spawn(function()
 	while task.wait(0.4) do
-		if cfg.replay or cfg.nextStage or cfg.start or cfg.skip or cfg.claim or cfg.clicker then pcall(autoClick) end
+		if cfg.replay or cfg.nextStage or cfg.start or cfg.skip or cfg.claim or cfg.clicker or cfg.hideRewards then pcall(autoClick) end
 		if cfg.farm then pcall(farm) end
 	end
 end)
@@ -1213,7 +1382,7 @@ local function buildAutoPlay()
 	toggle(list, "replay", "Tự chơi lại", 0, 0)
 	toggle(list, "nextStage", "Tự qua màn", 650, 0)
 	toggle(list, "start", "Tự bắt đầu", 0, 96)
-	toggle(list, "skip", "Tự bỏ qua wave", 650, 96)
+	toggle(list, "skip", "Tự vote skip", 650, 96)
 	toggle(list, "claim", "Tự nhận thưởng", 0, 192)
 	toggle(list, "farm", "Tự đánh quái gần nhất", 650, 192)
 	toggle(list, "clicker", "Tự bấm nút đã chọn", 0, 288)
@@ -1227,7 +1396,7 @@ local function buildAutoPlay()
 		store(FILE, cfg)
 	end)
 	button(list, "🏰 Bật chế độ treo thủ thành", 0, 576, 1290, 84).Activated:Connect(function()
-		cfg.replay, cfg.start, cfg.play, cfg.loop = true, true, true, false
+		cfg.replay, cfg.start, cfg.skip, cfg.play, cfg.loop = true, true, true, true, false
 		store(FILE, cfg)
 		for _, paint in ipairs(painters) do paint() end
 		if #macro == 0 then
@@ -1236,6 +1405,16 @@ local function buildAutoPlay()
 			restartMacro()
 			notify("Đã bật chế độ treo thủ thành")
 		end
+		setShown(false)
+	end)
+	toggle(list, "hideRewards", "Ẩn bảng quà cuối trận", 0, 672)
+	button(list, "🔍 Quét nút trên màn hình", 650, 672, 640, 84, CARD).Activated:Connect(function()
+		setShown(false)
+		task.delay(1, function()
+			local ok, count = scanButtons()
+			setShown(true)
+			notify(ok and ("Đã lưu file quét: " .. count) or "Không ghi được file")
+		end)
 	end)
 	local picking = false
 	local count
@@ -1270,6 +1449,35 @@ local function buildAutoPlay()
 end
 
 local EN = {
+	{ "Tự vote skip", "Auto vote skip" },
+	{ "Ẩn bảng quà cuối trận", "Hide end reward popup" },
+	{ "Quét nút trên màn hình", "Scan on-screen buttons" },
+	{ "Đã lưu file quét: ", "Scan file saved: " },
+	{ "Không ghi được file", "Cannot write file" },
+	{ "Tùy chỉnh trải nghiệm theo ý của bạn!", "Customize your experience!" },
+	{ "Ngôn ngữ giao diện", "Interface language" },
+	{ "Ưu tiên hiệu suất", "Performance priority" },
+	{ "Thấp", "Low" },
+	{ "Trung Bình", "Medium" },
+	{ "Cao", "High" },
+	{ "Hiển thị thông báo", "Show notifications" },
+	{ "Khôi Phục Mặc Định", "Restore Defaults" },
+	{ "Lưu Cài Đặt", "Save Settings" },
+	{ "Đã lưu cài đặt", "Settings saved" },
+	{ "Tác giả:", "Author:" },
+	{ "Nền tảng:", "Platform:" },
+	{ "Ngày phát hành:", "Release date:" },
+	{ "Phiên bản:", "Version:" },
+	{ "Cảm ơn bạn đã sử dụng QQ Hub!", "Thanks for using QQ Hub!" },
+	{ "Hãy tận hưởng trải nghiệm tuyệt vời nhé! 💜", "Enjoy your experience! 💜" },
+	{ "Sao chép script", "Copy script" },
+	{ "Sao chép link phản hồi", "Copy feedback link" },
+	{ "Đã sao chép", "Copied" },
+	{ "Executor không hỗ trợ sao chép", "Executor cannot copy" },
+	{ "Thoát QQ Hub", "Exit QQ Hub" },
+	{ "Bạn có chắc muốn thoát không?", "Are you sure you want to exit?" },
+	{ "Muốn mở lại phải vào lại game", "Rejoin the game to open it again" },
+	{ "Hủy", "Cancel" },
 	{ "Bật chế độ treo thủ thành", "Start tower defense AFK mode" },
 	{ "Đã bật chế độ treo thủ thành", "Tower defense AFK mode on" },
 	{ "Hãy ghi macro trước", "Record a macro first" },
@@ -1418,9 +1626,65 @@ end
 local details
 local function buildInfo()
 	local p = panel("info", "ℹ️ Thông Tin")
-	details = text(p, "", 30, 90, 1300, 560, 28)
+	local logo = box(p, 110, 90, 220, 220, DARK, 36, 2)
+	stroke(logo, 0, 3)
+	text(logo, "👑\nQQ", 0, 0, 220, 220, 70, WHITE, CENTER, 1)
+	picture(logo, "logo.png", 6, 6, 208, 208, 30, 2)
+	text(p, "QQ Hub", 40, 326, 360, 44, 36, WHITE, CENTER)
+	text(p, VERSION, 40, 372, 360, 30, 22, LIGHT, CENTER)
+	text(p, "Play Better · Enjoy More", 40, 406, 360, 30, 20, LIGHT, CENTER)
+	for i, row in ipairs({ { "🚀", "Phiên bản:", VERSION }, { "👤", "Tác giả:", "QQ Team" }, { "🎮", "Nền tảng:", "Roblox" }, { "📅", "Ngày phát hành:", "28/12/2026" } }) do
+		local y = 84 + (i - 1) * 58
+		text(p, row[1], 460, y, 50, 44, 28)
+		text(p, row[2], 524, y, 300, 44, 26, LIGHT)
+		text(p, row[3], 850, y, 450, 44, 26)
+	end
+	local thanks = box(p, 460, 326, 860, 96, DARK, 18, 2)
+	stroke(thanks, 0.3)
+	text(thanks, "Cảm ơn bạn đã sử dụng QQ Hub!", 0, 14, 860, 32, 24, WHITE, CENTER)
+	text(thanks, "Hãy tận hưởng trải nghiệm tuyệt vời nhé! 💜", 0, 52, 860, 32, 22, LIGHT, CENTER)
+	local function copy(value)
+		notify(pcall(function() setclipboard(value) end) and "Đã sao chép" or "Executor không hỗ trợ sao chép")
+	end
+	button(p, "📋 Sao chép script", 40, 446, 630, 70, CARD).Activated:Connect(function()
+		copy('loadstring(game:HttpGet("' .. BASE_URL .. 'QQHub.lua"))()')
+	end)
+	button(p, "✈️ Sao chép link phản hồi", 690, 446, 630, 70, CARD).Activated:Connect(function()
+		copy("https://github.com/zzollyan/QQ-Hub/issues")
+	end)
+	details = text(p, "", 40, 530, 1280, 140, 17, LIGHT)
 	details.TextYAlignment = Enum.TextYAlignment.Top
 	details.TextWrapped = true
+end
+
+local exitDialog
+local function buildExit()
+	exitDialog = make("TextButton", { Size = UDim2.fromOffset(1672, 941), BackgroundColor3 = DARK, BackgroundTransparency = 0.25, Text = "", AutoButtonColor = false, Visible = false, ZIndex = 25 }, main)
+	round(exitDialog, 28)
+	local card = glass(exitDialog, 386, 250, 900, 440, 30, 2)
+	card.BackgroundTransparency = 0
+	text(card, "🚪", 0, 24, 620, 90, 70, WHITE, CENTER)
+	text(card, "Thoát QQ Hub", 0, 126, 620, 56, 44, WHITE, CENTER)
+	text(card, "Bạn có chắc muốn thoát không?", 0, 196, 620, 40, 24, LIGHT, CENTER)
+	text(card, "Muốn mở lại phải vào lại game", 0, 236, 620, 30, 18, LIGHT, CENTER)
+	text(card, "🐱", 620, 60, 250, 250, 130, WHITE, CENTER, 1)
+	picture(card, "avatar.png", 630, 70, 230, 230, 115, 2)
+	button(card, "✖  Hủy", 50, 320, 370, 80, CARD).Activated:Connect(function()
+		exitDialog.Visible = false
+	end)
+	button(card, "✔  Thoát", 470, 320, 370, 80).Activated:Connect(function()
+		for _, key in ipairs({ "black", "afk", "rejoin", "auto", "play", "farm", "esp", "replay", "nextStage", "start", "skip", "claim", "clicker", "hideRewards" }) do
+			cfg[key] = false
+		end
+		token += 1
+		recording = false
+		watchSpawns(false)
+		apply()
+		gui:Destroy()
+	end)
+end
+local function confirmExit()
+	if exitDialog then exitDialog.Visible = true end
 end
 
 local function draggable(grip, target, onTap)
@@ -1462,7 +1726,7 @@ end
 
 buildWindowControls()
 local buildError
-for _, build in ipairs({ buildHeader, function() buildSidebar(show) end, buildInfoPanel, buildHome, buildFeatures, buildSettings, buildMacro, buildTeleport, buildItems, buildAutoPlay, buildInfo, paintBoost, startLanguage }) do
+for _, build in ipairs({ buildHeader, function() buildSidebar(show) end, buildInfoPanel, buildHome, buildFeatures, buildSettings, buildMacro, buildTeleport, buildItems, buildAutoPlay, buildInfo, buildExit, function() askExit = confirmExit end, paintBoost, startLanguage }) do
 	local ok, err = pcall(build)
 	if not ok then
 		buildError = buildError or tostring(err)
@@ -1567,6 +1831,7 @@ RunService.Heartbeat:Connect(function(dt)
 		report ..= "\nẢnh " .. name .. ": " .. (imageReport[name] or "đang tải")
 	end
 	details.Text = "QQ Hub " .. VERSION .. "\nFPS: " .. fps .. "\nPing: " .. ping .. " ms\nNgười chơi: " .. #Players:GetPlayers() .. "\nPlaceId: " .. game.PlaceId .. "\nThời gian hoạt động: " .. clock .. report
+	details.Text = (details.Text:gsub("\n", "     "))
 	if pages.items.Visible then
 		if selected and selected.Parent then
 			itemInfo.Text = "[" .. selected.Name .. "]\n" .. describe(selected)
