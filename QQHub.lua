@@ -458,7 +458,7 @@ local function play()
 	end)
 end
 
-local VERSION = "v0.5.1"
+local VERSION = "v0.5.2"
 local WHITE = Color3.new(1, 1, 1)
 local DARK = Color3.fromRGB(14, 4, 38)
 local SIDE = Color3.fromRGB(20, 4, 56)
@@ -512,10 +512,12 @@ local function hover(b, target)
 	local zoom = make("UIScale", {}, b)
 	b.MouseEnter:Connect(function() tween(glow, 0.2, { Thickness = 5, Transparency = 0 }) end)
 	b.MouseLeave:Connect(function() tween(glow, 0.2, { Thickness = 2, Transparency = rest }) end)
-	b.Activated:Connect(function()
-		zoom.Scale = 0.94
-		tween(zoom, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
-	end)
+	if b:IsA("GuiButton") then
+		b.Activated:Connect(function()
+			zoom.Scale = 0.94
+			tween(zoom, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
+		end)
+	end
 end
 local function button(parent, value, x, y, w, h, color, r, z)
 	local b = round(make("TextButton", { Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), BackgroundColor3 = color or PURPLE, BorderSizePixel = 0, Text = value, TextSize = 26, TextColor3 = WHITE, Font = Enum.Font.GothamBold, AutoButtonColor = false, ZIndex = z or 2 }, parent), r)
@@ -600,6 +602,8 @@ local function fit()
 	return math.min(v.X * ratio / 1672, v.Y * ratio / 941)
 end
 local veil = box(main, 0, 0, 1672, 941, DARK, 28, 20)
+veil.Visible = false
+scale.Scale = fit()
 local function fadeIn()
 	veil.Visible = true
 	veil.BackgroundTransparency = 0
@@ -1456,20 +1460,19 @@ local function buildWindowControls()
 	end)
 end
 
-buildHeader()
-buildSidebar(show)
-buildInfoPanel()
-buildHome()
-buildFeatures()
-buildSettings()
-buildMacro()
-buildTeleport()
-buildItems()
-buildAutoPlay()
-buildInfo()
 buildWindowControls()
-paintBoost()
-startLanguage()
+local buildError
+for _, build in ipairs({ buildHeader, function() buildSidebar(show) end, buildInfoPanel, buildHome, buildFeatures, buildSettings, buildMacro, buildTeleport, buildItems, buildAutoPlay, buildInfo, paintBoost, startLanguage }) do
+	local ok, err = pcall(build)
+	if not ok then
+		buildError = buildError or tostring(err)
+		warn("QQ Hub: " .. tostring(err))
+	end
+end
+if buildError then
+	local message = text(main, "QQ Hub error: " .. buildError, 290, 780, 1360, 70, 22, RED, CENTER, 30)
+	message.TextWrapped = true
+end
 
 local marks = {}
 local function unmark(p)
